@@ -1,14 +1,63 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
 import { Head } from '@inertiajs/vue3';
+import axios from 'axios';
 
 type Tool = 'summarize' | 'rewrite' | 'extract';
 
 const selectedTool = ref<Tool>('summarize');
 const inputText = ref('');
 const selectedTone = ref('professional');
-const summaryStyle = ref('bullet-points');
+const summaryStyle = ref('bullets');
+
+const isLoading = ref(false);
+const result = ref('');
+const errorMessage = ref('');
+
+const renderedResult = computed(() => {
+    const html = marked.parse(result.value, { async: false });
+
+    return DOMPurify.sanitize(html);
+});
+
+async function generate() {
+    if (!inputText.value.trim()) {
+        errorMessage.value = 'Please enter some text.';
+        return;
+    }
+
+    if (selectedTool.value !== 'summarize') {
+        return;
+    }
+
+    isLoading.value = true;
+    result.value = '';
+    errorMessage.value = '';
+
+    try {
+        const response = await axios.post('/toolkit/summarize', {
+            text: inputText.value,
+            style: summaryStyle.value,
+        });
+
+        result.value = response.data.summary;
+
+    } catch (error: unknown) {
+        if (axios.isAxiosError(error)) {
+            errorMessage.value =
+                error.response?.data?.errors?.text?.[0] ??
+                error.response?.data?.message ??
+                'Something went wrong. Please try again.';
+        } else {
+            errorMessage.value = 'An unexpected error occurred.';
+        }
+    } finally {
+        isLoading.value = false;
+    }
+}
 
 const tools = [
     {
@@ -52,6 +101,8 @@ const characterCount = computed(() => inputText.value.length);
 
 function selectTool(tool: Tool) {
     selectedTool.value = tool;
+    result.value = '';
+    errorMessage.value = '';
 }
 </script>
 
@@ -160,8 +211,8 @@ function selectTool(tool: Tool) {
                             v-model="summaryStyle"
                             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                         >
-                            <option value="bullet-points">Bullet points</option>
-                            <option value="short-paragraph">Short paragraph</option>
+                            <option value="bullets">Bullet points</option>
+                            <option value="short">Short paragraph</option>
                             <option value="detailed">Detailed summary</option>
                         </select>
                     </div>
@@ -223,10 +274,11 @@ function selectTool(tool: Tool) {
 
                     <button
                         type="button"
-                        disabled
-                        class="mt-6 w-full cursor-not-allowed rounded-xl bg-indigo-600 px-5 py-3 font-semibold text-white opacity-60"
+                        @click="generate"
+                        :disabled="isLoading || !inputText.trim()"
+                        class="mt-6 w-full rounded-xl bg-indigo-600 px-5 py-3 font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                        AI integration coming next
+                        {{ isLoading ? 'Generating...' : 'Generate' }}
                     </button>
 
                     <p class="mt-3 text-center text-xs text-slate-400">
@@ -236,17 +288,25 @@ function selectTool(tool: Tool) {
 
                 <!-- Output section -->
                 <section class="flex min-h-[450px] flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <div class="border-b border-slate-100 pb-5">
+                    
+                    <div v-if="errorMessage" class="text-red-500 mt-4">
+                        {{ errorMessage }}
+                    </div>
+                    <div v-if="result" class="border-b border-slate-100 pb-5">
                         <h3 class="text-lg font-semibold">
-                            Result
+                            Generated summary
                         </h3>
 
-                        <p class="mt-1 text-sm text-slate-500">
-                            Your generated output will appear here.
-                        </p>
+                        <div
+                            v-html="renderedResult"
+                            class="markdown-content mt-4 text-sm leading-7 text-slate-700"
+                        ></div>
                     </div>
 
-                    <div class="flex flex-1 flex-col items-center justify-center py-12 text-center">
+                    <div 
+                        v-if="!result && !errorMessage" 
+                        class="flex flex-1 flex-col items-center justify-center py-12 text-center"
+                    >
                         <div class="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-3xl">
                             ✦
                         </div>
@@ -271,3 +331,47 @@ function selectTool(tool: Tool) {
         </footer>
     </div>
 </template>
+
+<style scoped>
+.markdown-content :deep(h1),
+.markdown-content :deep(h2),
+.markdown-content :deep(h3) {
+    font-weight: 700;
+    margin-top: 1.25rem;
+    margin-bottom: 0.75rem;
+    color: #0f172a;
+}
+
+.markdown-content :deep(p) {
+    margin-bottom: 0.875rem;
+}
+
+.markdown-content :deep(ul) {
+    list-style-type: disc;
+    padding-left: 1.5rem;
+    margin-bottom: 1rem;
+}
+
+.markdown-content :deep(ol) {
+    list-style-type: decimal;
+    padding-left: 1.5rem;
+    margin-bottom: 1rem;
+}
+
+.markdown-content :deep(li) {
+    padding-left: 0.25rem;
+    margin-bottom: 0.4rem;
+}
+
+.markdown-content :deep(strong) {
+    font-weight: 700;
+    color: #1e293b;
+}
+
+.markdown-content :deep(blockquote) {
+    border-left: 3px solid #6366f1;
+    padding-left: 1rem;
+    color: #64748b;
+    margin: 1rem 0;
+}
+</style>
