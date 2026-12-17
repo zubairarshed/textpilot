@@ -13,7 +13,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 Route::inertia('/toolkit', 'Toolkit')->name('toolkit');
 
 Route::post('/toolkit/summarize', [TextSummaryController::class, 'summarize'])
-        ->name('toolkit.summarize');
+    ->name('toolkit.summarize');
+
+Route::post('/toolkit/rewrite', [TextSummaryController::class, 'rewrite'])
+    ->name('toolkit.rewrite');
+
+Route::post('/toolkit/extract', [TextSummaryController::class, 'extract'])
+    ->name('toolkit.extract');
 
         
 require __DIR__.'/settings.php';

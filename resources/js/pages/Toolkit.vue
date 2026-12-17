@@ -7,6 +7,13 @@ import { Head } from '@inertiajs/vue3';
 import axios from 'axios';
 
 type Tool = 'summarize' | 'rewrite' | 'extract';
+type ExtractedEmailData = {
+    name: string;
+    date: string;
+    request_type: string;
+};
+
+const extractedData = ref<ExtractedEmailData | null>(null);
 
 const selectedTool = ref<Tool>('summarize');
 const inputText = ref('');
@@ -23,32 +30,52 @@ const renderedResult = computed(() => {
     return DOMPurify.sanitize(html);
 });
 
+
 async function generate() {
     if (!inputText.value.trim()) {
         errorMessage.value = 'Please enter some text.';
         return;
     }
 
-    if (selectedTool.value !== 'summarize') {
-        return;
-    }
-
     isLoading.value = true;
     result.value = '';
     errorMessage.value = '';
+    extractedData.value = null;
 
     try {
-        const response = await axios.post('/toolkit/summarize', {
-            text: inputText.value,
-            style: summaryStyle.value,
-        });
+        let response;
 
-        result.value = response.data.summary;
+        if (selectedTool.value === 'summarize') {
+            response = await axios.post('/toolkit/summarize', {
+                text: inputText.value,
+                style: summaryStyle.value,
+            });
+
+            result.value = response.data.summary;
+        }
+
+        if (selectedTool.value === 'rewrite') {
+            response = await axios.post('/toolkit/rewrite', {
+                text: inputText.value,
+                tone: selectedTone.value,
+            });
+
+            result.value = response.data.rewritten_text;
+        }
+
+        if (selectedTool.value === 'extract') {
+            response = await axios.post('/toolkit/extract', {
+                text: inputText.value,
+            });
+
+            extractedData.value = response.data.extracted_data;
+        }
 
     } catch (error: unknown) {
         if (axios.isAxiosError(error)) {
             errorMessage.value =
                 error.response?.data?.errors?.text?.[0] ??
+                error.response?.data?.errors?.tone?.[0] ??
                 error.response?.data?.message ??
                 'Something went wrong. Please try again.';
         } else {
@@ -58,6 +85,7 @@ async function generate() {
         isLoading.value = false;
     }
 }
+
 
 const tools = [
     {
@@ -102,6 +130,7 @@ const characterCount = computed(() => inputText.value.length);
 function selectTool(tool: Tool) {
     selectedTool.value = tool;
     result.value = '';
+    extractedData.value = null;
     errorMessage.value = '';
 }
 </script>
@@ -292,19 +321,60 @@ function selectTool(tool: Tool) {
                     <div v-if="errorMessage" class="text-red-500 mt-4">
                         {{ errorMessage }}
                     </div>
-                    <div v-if="result" class="border-b border-slate-100 pb-5">
+                    
+                    <div v-if="result || extractedData" class="border-b border-slate-100 pb-5">
                         <h3 class="text-lg font-semibold">
-                            Generated summary
+                            {{
+                                selectedTool === 'rewrite'
+                                    ? 'Rewritten text'
+                                    : selectedTool === 'extract'
+                                        ? 'Extracted email data'
+                                        : 'Generated summary'
+                            }}
                         </h3>
 
+                        <div v-if="selectedTool === 'extract' && extractedData"
+                            class="mt-4 grid gap-4 sm:grid-cols-2">
+
+                            <div class="rounded-xl bg-slate-50 p-4">
+                                <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
+                                    Name
+                                </p>
+                                <p class="mt-2 font-semibold text-slate-800">
+                                    {{ extractedData.name }}
+                                </p>
+                            </div>
+
+                            <div class="rounded-xl bg-slate-50 p-4">
+                                <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
+                                    Date
+                                </p>
+                                <p class="mt-2 font-semibold text-slate-800">
+                                    {{ extractedData.date }}
+                                </p>
+                            </div>
+
+                            <div class="rounded-xl bg-slate-50 p-4 sm:col-span-2">
+                                <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
+                                    Request Type
+                                </p>
+                                <p class="mt-2 font-semibold text-slate-800">
+                                    {{ extractedData.request_type }}
+                                </p>
+                            </div>
+
+                        </div>
+
                         <div
+                            v-else-if="result"
                             v-html="renderedResult"
                             class="markdown-content mt-4 text-sm leading-7 text-slate-700"
                         ></div>
                     </div>
 
+
                     <div 
-                        v-if="!result && !errorMessage" 
+                        v-if="!result && !extractedData && !errorMessage" 
                         class="flex flex-1 flex-col items-center justify-center py-12 text-center"
                     >
                         <div class="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-3xl">
